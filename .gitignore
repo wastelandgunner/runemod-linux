@@ -28,3 +28,6 @@ compatibilitytools.d/
 *~
 .*.swp
 .DS_Store
+
+# Installer test output
+linux-installer/.test/
