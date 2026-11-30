@@ -4,10 +4,14 @@
 #include <stdio.h>
 #include <GL/gl.h>
 static HWND glchild; static HDC gldc;
+static int nc_mode;
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    /* "nc" mode: client area covers the whole window, like RuneLite/FlatLaf custom chrome */
+    if (m == WM_NCCALCSIZE && nc_mode && w) return 0;
     if (m == WM_PAINT) { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); HBRUSH b = CreateSolidBrush(RGB(255,0,0));
-        RECT r; GetClientRect(h, &r); FillRect(dc, &r, b); DeleteObject(b); EndPaint(h, &ps); return 0; }
+        RECT r; GetClientRect(h, &r); FillRect(dc, &r, b); DeleteObject(b);
+        { HBRUSH bl = CreateSolidBrush(RGB(0,0,255)); RECT f = {46, 46, 354, 254}; FillRect(dc, &f, bl); DeleteObject(bl); } EndPaint(h, &ps); return 0; }
     if (m == WM_TIMER) { InvalidateRect(h, NULL, FALSE); UpdateWindow(h); return 0; }
     if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProcA(h, m, w, l);
@@ -16,6 +20,7 @@ int main(int argc, char **argv)
 {
     WNDCLASSA wc = {0}; MSG msg; char cmd[256]; STARTUPINFOA si = {sizeof(si)}; PROCESS_INFORMATION pi;
     int secs = argc > 1 ? atoi(argv[1]) : 12;
+    nc_mode = argc > 2 && !strcmp(argv[2], "nc");
     wc.lpfnWndProc = wndproc; wc.hInstance = GetModuleHandleA(0); wc.lpszClassName = "T5Parent";
     RegisterClassA(&wc);
     HWND h = CreateWindowA("T5Parent", "T5 onscreen-child test", WS_OVERLAPPEDWINDOW, 100, 100, 400, 300, 0, 0, wc.hInstance, 0);

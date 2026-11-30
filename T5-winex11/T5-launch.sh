@@ -35,7 +35,8 @@ cp -f "$WINEPREFIX/drive_c/users/steamuser/.runemod/logs/"RM_*_log.txt "$LOGDIR/
 LOG="$(ls -1t "$LOGDIR"/steam-*.log 2>/dev/null | head -1 || true)"
 if [ -n "$LOG" ]; then
   echo "== hack active:      $(grep -c 'WINE_X11_ONSCREEN_CHILD enabled' "$LOG" || true) process(es)"
-  echo "== reparent events:  $(grep -c 'reparenting client window' "$LOG" || true) "
+  echo "== reparent events:  $(grep -c 'reparenting client window' "$LOG" || true)"
+  echo "== renderer placement:"; grep -h 'HACK: foreign child' "$LOG" | sed 's/^.*HACK: //' | tail -3 || true
   echo "== X errors / crashes:"; grep -iE 'X protocol error|BadWindow|BadMatch|page fault|Unhandled exception' "$LOG" | head -10 || true
   echo "== Vulkan present warnings:"; grep -iE 'OUT_OF_DATE|SURFACE_LOST|suboptimal' "$LOG" | sed -E 's/^[0-9.]+://' | sort | uniq -c | sort -rn | head -5 || true
 fi

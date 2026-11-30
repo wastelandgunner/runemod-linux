@@ -9,7 +9,7 @@ case "$1" in
   patched-noclip) export PROTONPATH="$HOME/.steam/root/compatibilitytools.d/Proton-Exp-11-OnscreenChild" WINE_X11_ONSCREEN_CHILD=1 WINE_X11_ONSCREEN_CHILD_NOCLIP=1 ;;
 esac
 umu-run "$PWD/parent.exe" 14 ${2:-} > "$PROTON_LOG_DIR/stdout.txt" 2>&1 &
-python3 sample.py 6
+python3 ${SAMPLER:-sample.py} 6
 wait
 grep -h "child frames\|parent hwnd" "$PROTON_LOG_DIR/stdout.txt"
-grep -h "HACK: \(WINE_X11\|reparent\)" "$PROTON_LOG_DIR"/steam-*.log 2>/dev/null | sed 's/^.*HACK/HACK/' | sort | uniq -c
+grep -h "HACK: \(WINE_X11\|reparent\|foreign child\)" "$PROTON_LOG_DIR"/steam-*.log 2>/dev/null | sed 's/^.*HACK/HACK/' | sort | uniq -c
