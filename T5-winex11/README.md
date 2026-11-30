@@ -38,3 +38,10 @@ bash $HOME/RuneMod/T5-winex11/T5-launch.sh noclip # diagnostic
 
 ## Rebuild after editing wine/dlls/winex11.drv
 cd $HOME/RuneMod/T5-winex11 && podman run --rm -v "$PWD":/work:Z -w /work registry.gitlab.steamos.cloud/proton/steamrt4/sdk/x86_64:4.0.20260714.251823-0 bash /work/build.sh
+
+## v4: clip the renderer like Windows does
+RuneMod's renderer HWND is as big as the whole RuneLite frame (2558x1438 in a real log) and is parented to the game
+canvas. Windows clips a child HWND to its parent, so the sidebar stays visible there. v4 applies the HWND's Win32
+visible region (SYSRGN, honouring the window's clip styles) to the X child as an XShape bounding region.
+Self-test `side` mode: the renderer is parented to a 250 px canvas but sized 400x300. Canvas samples are green 906/906,
+and sidebar samples always show the parent's own paint. v3 showed green in the sidebar (908/908).

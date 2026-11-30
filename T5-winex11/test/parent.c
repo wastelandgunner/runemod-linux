@@ -37,7 +37,19 @@ int main(int argc, char **argv)
         SetPixelFormat(gldc, ChoosePixelFormat(gldc, &pfd), &pfd);
         wglMakeCurrent(gldc, wglCreateContext(gldc));
     }
-    sprintf(cmd, "child.exe %p %d", (void*)h, secs - 2);
+    HWND target = h; const char *geom = "50 50 300 200";
+    if (argc > 2 && !strcmp(argv[2], "side")) {
+        /* RuneLite-like: game canvas child on the left, "sidebar" (parent paint) on the right; the
+         * embedded renderer is parented to the canvas but sized like the whole frame */
+        WNDCLASSA cc = {0}; cc.lpfnWndProc = DefWindowProcA; cc.hInstance = wc.hInstance; cc.lpszClassName = "T5Canvas2";
+        cc.hbrBackground = (HBRUSH)GetStockObject(GRAY_BRUSH);
+        RegisterClassA(&cc);
+        RECT r; GetClientRect(h, &r);
+        target = CreateWindowA("T5Canvas2", "", WS_CHILD | WS_VISIBLE, 0, 0, 250, r.bottom, h, 0, wc.hInstance, 0);
+        geom = "0 0 400 300";
+        SetWindowLongA(h, GWL_STYLE, GetWindowLongA(h, GWL_STYLE) | WS_CLIPCHILDREN);
+    }
+    sprintf(cmd, "child.exe %p %d %s", (void*)target, secs - 2, geom);
     if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) printf("spawn failed %lu\n", GetLastError());
     printf("parent hwnd %p\n", (void*)h); fflush(stdout);
     DWORD end = GetTickCount() + secs * 1000;
