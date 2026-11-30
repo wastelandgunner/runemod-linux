@@ -1,0 +1,257 @@
+diff --git a/dlls/winex11.drv/bitblt.c b/dlls/winex11.drv/bitblt.c
+index ad3a863..33022d3 100644
+--- a/dlls/winex11.drv/bitblt.c
++++ b/dlls/winex11.drv/bitblt.c
+@@ -1963,7 +1963,8 @@ static struct window_surface *create_surface( HWND hwnd, Window window, const XV
+         surface->byteswap = byteswap;
+         surface->window = window;
+         surface->gc = XCreateGC( gdi_display, window, 0, NULL );
+-        XSetSubwindowMode( gdi_display, surface->gc, IncludeInferiors );
++        /* WINE_X11_ONSCREEN_CHILD: don't paint over foreign onscreen child windows */
++        XSetSubwindowMode( gdi_display, surface->gc, x11drv_onscreen_child_clip() ? ClipByChildren : IncludeInferiors );
+     }
+ 
+     return window_surface;
+diff --git a/dlls/winex11.drv/init.c b/dlls/winex11.drv/init.c
+index eeac1c7..c51f358 100644
+--- a/dlls/winex11.drv/init.c
++++ b/dlls/winex11.drv/init.c
+@@ -242,6 +242,43 @@ static BOOL enable_fullscreen_hack( HWND hwnd )
+     return FALSE;
+ }
+ 
++/* Proton/RuneMod experiment: put a Vulkan/GL client window whose top-level is owned by
++ * another process into a real X child window of that top-level's whole_window, instead of
++ * rendering offscreen and blitting into the foreign window. Gated by WINE_X11_ONSCREEN_CHILD=1. */
++BOOL x11drv_onscreen_child(void)
++{
++    static int enabled = -1;
++
++    if (enabled == -1)
++    {
++        const char *env = getenv( "WINE_X11_ONSCREEN_CHILD" );
++        enabled = env && atoi( env ) > 0;
++        if (enabled) ERR( "HACK: WINE_X11_ONSCREEN_CHILD enabled, foreign-toplevel client windows render onscreen.\n" );
++    }
++    return enabled;
++}
++
++BOOL x11drv_onscreen_child_clip(void)
++{
++    static int enabled = -1;
++
++    if (enabled == -1)
++    {
++        const char *env = getenv( "WINE_X11_ONSCREEN_CHILD_NOCLIP" );
++        enabled = x11drv_onscreen_child() && !(env && atoi( env ));
++    }
++    return enabled;
++}
++
++static BOOL is_foreign_toplevel( HWND toplevel )
++{
++    DWORD pid = 0;
++
++    if (!toplevel || toplevel == NtUserGetDesktopWindow()) return FALSE;
++    if (!NtUserGetWindowThread( toplevel, &pid )) return FALSE;
++    return pid != GetCurrentProcessId();
++}
++
+ BOOL needs_offscreen_rendering( HWND hwnd )
+ {
+     UINT style = NtUserGetWindowLongW( hwnd, GWL_STYLE );
+@@ -321,8 +358,18 @@ struct x11drv_client_surface
+     HDC hdc_src;
+     HDC hdc_dst;
+     BOOL other_process;
++
++    /* WINE_X11_ONSCREEN_CHILD state */
++    Window foreign_parent;   /* foreign toplevel whole_window we are reparented into, or 0 */
++    BOOL   foreign_mapped;
++    RECT   foreign_cache_window;
++    RECT   foreign_cache_client;
++    Window foreign_cache_whole;
++    POINT  foreign_offset;   /* client area origin inside the foreign whole_window */
+ };
+ 
++static void foreign_child_detach( struct x11drv_client_surface *surface );
++
+ static struct x11drv_client_surface *impl_from_client_surface( struct client_surface *client )
+ {
+     return CONTAINING_RECORD( client, struct x11drv_client_surface, client );
+@@ -350,6 +397,8 @@ static void x11drv_client_surface_detach( struct client_surface *client )
+ 
+     TRACE( "%s\n", debugstr_client_surface( client ) );
+ 
++    foreign_child_detach( surface );
++
+     if ((data = get_win_data( hwnd )))
+     {
+         detach_client_window( data, client_window );
+@@ -357,6 +406,109 @@ static void x11drv_client_surface_detach( struct client_surface *client )
+     }
+ }
+ 
++/* Where the foreign toplevel's client area sits inside its X whole_window. When the WM
++ * decorates the window (the usual case) whole_window covers only the client area, so the
++ * offset is 0; otherwise whole_window covers the full window rect. */
++static POINT foreign_client_offset( struct x11drv_client_surface *surface, HWND toplevel, Window whole, UINT dpi )
++{
++    RECT window_rect, client_rect;
++    POINT origin = {0, 0}, ret = {0, 0};
++    Window root;
++    int x, y;
++    unsigned int width, height, border, depth;
++
++    if (!NtUserGetWindowRect( toplevel, &window_rect, dpi )) return ret;
++    if (!NtUserGetClientRect( toplevel, &client_rect, dpi )) return ret;
++
++    if (whole == surface->foreign_cache_whole && EqualRect( &window_rect, &surface->foreign_cache_window ) &&
++        EqualRect( &client_rect, &surface->foreign_cache_client ))
++        return surface->foreign_offset;
++
++    NtUserMapWindowPoints( toplevel, 0, &origin, 1, dpi );
++    if (XGetGeometry( gdi_display, whole, &root, &x, &y, &width, &height, &border, &depth ))
++    {
++        int client_w = client_rect.right - client_rect.left, client_h = client_rect.bottom - client_rect.top;
++        int window_w = window_rect.right - window_rect.left, window_h = window_rect.bottom - window_rect.top;
++
++        if ((int)width == client_w && (int)height == client_h) ret.x = ret.y = 0;
++        else if ((int)width == window_w && (int)height == window_h)
++        {
++            ret.x = origin.x - window_rect.left;
++            ret.y = origin.y - window_rect.top;
++        }
++        else
++        {
++            /* unknown framing: assume whole_window is right-aligned/bottom-aligned with the client area */
++            ret.x = max( 0, (int)width - client_w );
++            ret.y = max( 0, (int)height - client_h );
++        }
++        TRACE( "toplevel %p whole %lx size %ux%u client %dx%d window %dx%d -> offset %d,%d\n", toplevel, whole,
++               width, height, client_w, client_h, window_w, window_h, (int)ret.x, (int)ret.y );
++    }
++
++    surface->foreign_cache_whole = whole;
++    surface->foreign_cache_window = window_rect;
++    surface->foreign_cache_client = client_rect;
++    surface->foreign_offset = ret;
++    return ret;
++}
++
++static void foreign_child_detach( struct x11drv_client_surface *surface )
++{
++    if (!surface->foreign_parent) return;
++    TRACE( "client window %lx leaving foreign parent %lx\n", surface->window, surface->foreign_parent );
++    XUnmapWindow( gdi_display, surface->window );
++    XReparentWindow( gdi_display, surface->window, get_dummy_parent(), 0, 0 );
++    XMapWindow( gdi_display, surface->window );
++    surface->foreign_parent = 0;
++    surface->foreign_mapped = FALSE;
++    XFlush( gdi_display );
++}
++
++/* returns TRUE if the surface is (now) an onscreen child of a foreign toplevel */
++static BOOL foreign_child_update( HWND hwnd, struct x11drv_client_surface *surface )
++{
++    HWND toplevel = NtUserGetAncestor( hwnd, GA_ROOT );
++    BOOL visible;
++    Window whole;
++
++    if (!x11drv_onscreen_child() || !is_foreign_toplevel( toplevel )) return FALSE;
++    if (!(whole = X11DRV_get_whole_window( toplevel )))
++    {
++        foreign_child_detach( surface );
++        return FALSE;
++    }
++
++    visible = NtUserIsWindowVisible( hwnd ) && !(NtUserGetWindowLongW( toplevel, GWL_STYLE ) & WS_MINIMIZE);
++
++    if (surface->foreign_parent != whole)
++    {
++        WARN( "HACK: reparenting client window %lx of %p into foreign toplevel %p whole_window %lx at %d,%d\n",
++              surface->window, hwnd, toplevel, whole, surface->changes.x, surface->changes.y );
++#ifdef SONAME_LIBXCOMPOSITE
++        if (usexcomposite && surface->client.offscreen)
++            pXCompositeUnredirectWindow( gdi_display, surface->window, CompositeRedirectManual );
++#endif
++        XUnmapWindow( gdi_display, surface->window );
++        XReparentWindow( gdi_display, surface->window, whole, surface->changes.x, surface->changes.y );
++        surface->foreign_parent = whole;
++        surface->foreign_mapped = FALSE;
++    }
++
++    if (visible && !surface->foreign_mapped)
++    {
++        XMapRaised( gdi_display, surface->window );
++        surface->foreign_mapped = TRUE;
++    }
++    else if (!visible && surface->foreign_mapped)
++    {
++        XUnmapWindow( gdi_display, surface->window );
++        surface->foreign_mapped = FALSE;
++    }
++    XFlush( gdi_display );
++    return TRUE;
++}
++
+ static void client_surface_update_geometry( HWND hwnd, struct x11drv_client_surface *surface )
+ {
+     UINT dpi = surface->raw ? NtUserGetWinMonitorDpi( hwnd, MDT_WINE_RAW_DPI ) : NtUserGetDpiForWindow( hwnd );
+@@ -376,6 +528,15 @@ static void client_surface_update_geometry( HWND hwnd, struct x11drv_client_surf
+                     data->rects.client.top - data->rects.visible.top );
+         release_win_data( data );
+     }
++    else if (x11drv_onscreen_child() && is_foreign_toplevel( toplevel ))
++    {
++        Window whole = X11DRV_get_whole_window( toplevel );
++        if (whole)
++        {
++            POINT offset = foreign_client_offset( surface, toplevel, whole, dpi );
++            OffsetRect( &rect, offset.x, offset.y );
++        }
++    }
+ 
+     changes.x = rect.left;
+     changes.y = rect.top;
+@@ -394,6 +555,7 @@ static void client_surface_update_geometry( HWND hwnd, struct x11drv_client_surf
+     TRACE( "client window %p/%lx, requesting position %d,%d size %d,%d mask %#x\n", hwnd,
+            surface->window, changes.x, changes.y, changes.width, changes.height, mask );
+     XConfigureWindow( gdi_display, surface->window, mask, &changes );
++    if (surface->foreign_parent && surface->foreign_mapped) XRaiseWindow( gdi_display, surface->window );
+     XFlush( gdi_display );
+ }
+ 
+@@ -402,6 +564,19 @@ static void client_surface_update_offscreen( HWND hwnd, struct x11drv_client_sur
+     BOOL offscreen = needs_offscreen_rendering( hwnd );
+     struct x11drv_win_data *data;
+ 
++    if (foreign_child_update( hwnd, surface ))
++    {
++        /* onscreen in the foreign toplevel: no offscreen blit, no attach to our own (absent) whole_window */
++        if (InterlockedExchange( &surface->client.offscreen, FALSE ))
++        {
++            TRACE( "%s offscreen 0 (foreign onscreen child)\n", debugstr_client_surface( &surface->client ) );
++            if (surface->hdc_dst) { NtGdiDeleteObjectApp( surface->hdc_dst ); surface->hdc_dst = NULL; }
++            if (surface->hdc_src) { NtGdiDeleteObjectApp( surface->hdc_src ); surface->hdc_src = NULL; }
++        }
++        return;
++    }
++    if (surface->foreign_parent) foreign_child_detach( surface );
++
+     if (surface->other_process) offscreen = TRUE;
+ 
+     if (InterlockedExchange( &surface->client.offscreen, offscreen ) == offscreen)
+diff --git a/dlls/winex11.drv/x11drv.h b/dlls/winex11.drv/x11drv.h
+index 1e3f213..d5f91d8 100644
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -367,6 +367,8 @@ struct x11drv_escape_get_drawable
+ };
+ 
+ extern BOOL needs_offscreen_rendering( HWND hwnd );
++extern BOOL x11drv_onscreen_child(void);
++extern BOOL x11drv_onscreen_child_clip(void);
+ extern void set_dc_drawable( HDC hdc, Drawable drawable, const RECT *rect, int mode );
+ extern Drawable get_dc_drawable( HDC hdc, RECT *rect );
+ extern HRGN get_dc_monitor_region( HWND hwnd, HDC hdc );

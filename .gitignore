@@ -1,0 +1,30 @@
+# Logs and run output
+logs/
+*.log
+T5-winex11/test/logs-*/
+
+# Backups of RuneLite/RuneMod settings (may contain account/profile data)
+backup/
+
+# Wine source checkouts and build trees (re-creatable, see T5-winex11/README.md)
+T5-winex11/wine/
+T5-winex11/src/
+T5-winex11/build64/
+T5-winex11/proton-meta/
+
+# Wine test prefix
+T5-winex11/test/prefix/
+
+# Built binaries and Proton copies
+*.so
+*.so.*
+*.exe
+*.dll
+*.drv
+Proton*/
+compatibilitytools.d/
+
+# Editor / OS noise
+*~
+.*.swp
+.DS_Store
