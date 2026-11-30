@@ -2,6 +2,8 @@
  * (no WS_CLIPCHILDREN, worst case), then spawns child.exe which embeds a GL window. */
 #include <windows.h>
 #include <stdio.h>
+#include <GL/gl.h>
+static HWND glchild; static HDC gldc;
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     if (m == WM_PAINT) { PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); HBRUSH b = CreateSolidBrush(RGB(255,0,0));
@@ -19,13 +21,25 @@ int main(int argc, char **argv)
     HWND h = CreateWindowA("T5Parent", "T5 onscreen-child test", WS_OVERLAPPEDWINDOW, 100, 100, 400, 300, 0, 0, wc.hInstance, 0);
     ShowWindow(h, SW_SHOWNOACTIVATE); UpdateWindow(h);
     SetTimer(h, 1, 16, NULL);
+    if (argc > 2 && !strcmp(argv[2], "gl")) {
+        /* in-process GL canvas child, like Java2D's D3D9 canvas inside RuneLite's frame */
+        WNDCLASSA gc = {0}; gc.lpfnWndProc = DefWindowProcA; gc.hInstance = wc.hInstance; gc.lpszClassName = "T5Canvas"; gc.style = CS_OWNDC;
+        RegisterClassA(&gc);
+        RECT r; GetClientRect(h, &r);
+        glchild = CreateWindowA("T5Canvas", "", WS_CHILD | WS_VISIBLE, 0, 0, r.right, r.bottom, h, 0, wc.hInstance, 0);
+        gldc = GetDC(glchild);
+        PIXELFORMATDESCRIPTOR pfd = {sizeof(pfd), 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, PFD_TYPE_RGBA, 32};
+        SetPixelFormat(gldc, ChoosePixelFormat(gldc, &pfd), &pfd);
+        wglMakeCurrent(gldc, wglCreateContext(gldc));
+    }
     sprintf(cmd, "child.exe %p %d", (void*)h, secs - 2);
     if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) printf("spawn failed %lu\n", GetLastError());
     printf("parent hwnd %p\n", (void*)h); fflush(stdout);
     DWORD end = GetTickCount() + secs * 1000;
     while (GetTickCount() < end) {
         while (PeekMessageA(&msg, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageA(&msg); }
-        MsgWaitForMultipleObjects(0, NULL, FALSE, 5, QS_ALLINPUT);
+        if (glchild) { glClearColor(1, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); SwapBuffers(gldc); }
+        else MsgWaitForMultipleObjects(0, NULL, FALSE, 5, QS_ALLINPUT);
     }
     DestroyWindow(h);
     return 0;

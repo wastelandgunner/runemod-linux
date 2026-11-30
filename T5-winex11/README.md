@@ -8,7 +8,8 @@ same X window then overwrites the blit, so whichever lands last wins (the flicke
 With `WINE_X11_ONSCREEN_CHILD=1` the patched `winex11.so`:
 1. Reparents the renderer's X client window into RuneLite's top-level X window as a real,
    mapped, raised X child at the right position. Vulkan presents straight into it, so there's no blit.
-2. Makes Wine's window-surface painting use `ClipByChildren` so RuneLite's repaints can't draw over it.
+2. Makes RuneLite's own painting use `ClipByChildren` so it can't draw over the renderer. This covers both GDI window-surface
+   flushes and v2's offscreen client-surface present blits, which is how Java2D's D3D9 canvas reaches the screen.
    (`WINE_X11_ONSCREEN_CHILD_NOCLIP=1` turns this part off for diagnosis.)
 Without the env var the driver behaves the same as stock.
 
@@ -26,6 +27,9 @@ and clears it green. sample.py reads the centre pixel of the *test* window about
 - stock Proton Exp:        red 918 / green 16   (the fight reproduces)
 - patched, hack on:        green 935 / red 0
 - patched, NOCLIP:         green 634 / red 299 (so the clip part matters when the parent repaints)
+- v1 with an in-process GL canvas in the parent (like Java2D D3D9): green 778 / red 155. This is the bug seen in real use.
+- v2 with an in-process GL canvas: green 935 / red 0. v2 with a GDI parent: green 934 / red 0.
+- The log now prints `HACK: reparenting client window ...` (ERR level), so a normal PROTON_LOG confirms the reparent happened.
 
 ## Run
 bash $HOME/RuneMod/T5-winex11/T5-launch.sh        # test

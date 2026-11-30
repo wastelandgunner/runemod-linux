@@ -13,7 +13,7 @@ index ad3a863..33022d3 100644
  
      return window_surface;
 diff --git a/dlls/winex11.drv/init.c b/dlls/winex11.drv/init.c
-index eeac1c7..c51f358 100644
+index eeac1c7..a49e10d 100644
 --- a/dlls/winex11.drv/init.c
 +++ b/dlls/winex11.drv/init.c
 @@ -242,6 +242,43 @@ static BOOL enable_fullscreen_hack( HWND hwnd )
@@ -169,7 +169,7 @@ index eeac1c7..c51f358 100644
 +
 +    if (surface->foreign_parent != whole)
 +    {
-+        WARN( "HACK: reparenting client window %lx of %p into foreign toplevel %p whole_window %lx at %d,%d\n",
++        ERR( "HACK: reparenting client window %lx of %p into foreign toplevel %p whole_window %lx at %d,%d\n",
 +              surface->window, hwnd, toplevel, whole, surface->changes.x, surface->changes.y );
 +#ifdef SONAME_LIBXCOMPOSITE
 +        if (usexcomposite && surface->client.offscreen)
@@ -242,6 +242,19 @@ index eeac1c7..c51f358 100644
      if (surface->other_process) offscreen = TRUE;
  
      if (InterlockedExchange( &surface->client.offscreen, offscreen ) == offscreen)
+@@ -522,8 +697,11 @@ static void X11DRV_client_surface_present( struct client_surface *client, HDC hd
+         release_win_data( data );
+     }
+ 
++    /* WINE_X11_ONSCREEN_CHILD: offscreen presents of this process's own child windows (e.g. Java2D's
++     * D3D9 canvas) must not draw over a foreign onscreen child sitting in the same toplevel */
+     if (get_dc_drawable( surface->hdc_dst, &rect ) != window || !EqualRect( &rect, &rect_dst ))
+-        set_dc_drawable( surface->hdc_dst, window, &rect_dst, IncludeInferiors );
++        set_dc_drawable( surface->hdc_dst, window, &rect_dst,
++                         x11drv_onscreen_child_clip() ? ClipByChildren : IncludeInferiors );
+     if (region) NtGdiExtSelectClipRgn( surface->hdc_dst, region, RGN_COPY );
+ 
+     NtGdiStretchBlt( surface->hdc_dst, 0, 0, rect_dst.right - rect_dst.left, rect_dst.bottom - rect_dst.top,
 diff --git a/dlls/winex11.drv/x11drv.h b/dlls/winex11.drv/x11drv.h
 index 1e3f213..d5f91d8 100644
 --- a/dlls/winex11.drv/x11drv.h
