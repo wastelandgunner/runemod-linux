@@ -110,6 +110,7 @@ saved to `~/.config/runemod-linux/config`, so re-running the installer reuses th
 | **Launcher script location** | `~/.local/bin/runemod-linux` | The command that starts RuneMod. |
 | **Desktop entry** | `~/.local/share/applications/runemod-linux.desktop` | Adds "RuneMod (Linux)" to your app menu. Answer no to skip. |
 | **Desktop shortcut** | `~/Desktop/runemod-linux.desktop` (your Desktop folder, from `xdg-user-dir DESKTOP`) | Optional, default no. Puts a "RuneMod (Linux)" icon on your desktop, marked executable (and trusted on GNOME) so it starts on double-click. `--desktop-shortcut` or `--no-desktop-shortcut` answers it for `--yes` runs. |
+| **Icon** | `~/.local/share/icons/hicolor/<size>/apps/runemod-linux.png` | Read from your own RuneMod install in the prefix (`RuneMod.exe`) at install time, not shipped here. Falls back to a generic game icon if RuneMod isn't installed yet; run `./install.sh` again afterwards to pick it up. Removed on uninstall. |
 | **Use a prebuilt winex11.so?** | Only offered if your Proton is exactly the pinned build listed in `patches/manifest.json` | Skips the container build. The file is checked against its sha256, and refused if your Proton's files don't match the build it was made for. Building from source is always the default. |
 
 Nothing outside these folders is changed. Your original Proton, your Steam library and any other

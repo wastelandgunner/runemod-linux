@@ -710,6 +710,7 @@ LAUNCHER=$(printf '%q' "$LAUNCHER")
 LOG_DIR=$(printf '%q' "$LOG_DIR")
 DESKTOP_FILE=$(printf '%q' "${DESKTOP_FILE:-}")
 DESKTOP_SHORTCUT=$(printf '%q' "${DESKTOP_SHORTCUT:-}")
+ICON_FILES=(${ICON_FILES[@]+$(printf '%q ' "${ICON_FILES[@]}")})
 ENGINE=$(printf '%q' "${ENGINE:-}")
 BUILD_DIR=$(printf '%q' "${BUILD_DIR:-}")
 # Optional: a command to wrap the game in, e.g. WRAPPER=(gamescope -W 2560 -H 1440 -f --)
@@ -793,7 +794,7 @@ Type=Application
 Name=RuneMod (Linux)
 Comment=RuneLite with RuneMod through Proton, with the flicker fix
 Exec="$exec_q"
-Icon=applications-games
+Icon=${ICON_NAME:-applications-games}
 Terminal=false
 Categories=Game;
 Actions=FixOff;
@@ -815,7 +816,59 @@ desktop_dir() {
 
 is_ours_desktop() { [[ -f "$1" ]] && grep -q '^X-RuneMod-Linux=true' "$1"; }
 
+# Find RuneMod's own icon in the user's prefix (never shipped in this repository: it is
+# RuneMod's asset) and install it as the "runemod-linux" theme icon. Sets ICON_NAME.
+install_icon() {
+  step "Icon"
+  ICON_NAME="applications-games"
+  local u="$WINEPREFIX_DIR/drive_c/users/steamuser" src="" f tmp size
+  local cands=("$u/.runemod/application/windows/RuneMod.exe"
+               "$u/.runemod/application/windows/RuneMod/Binaries/Win64/RuneMod-Win64-Shipping.exe")
+  while IFS= read -r f; do cands+=("$f"); done < <(
+    { find "$u/.runemod" "$u/AppData/Local/RuneMod" -maxdepth 6 -iname '*.ico' 2>/dev/null || true; } | sort)
+  for f in "${cands[@]}"; do [[ -f "$f" ]] && { src="$f"; break; }; done
+  if [[ -z "$src" ]]; then
+    warn "RuneMod's icon wasn't found in the prefix (is RuneMod installed?); using a generic game icon."
+    info "Run ./install.sh again after installing RuneMod to pick up its icon."
+    return 0
+  fi
+  if ! have python3; then
+    warn "python3 is needed to read the icon from $src; using a generic game icon."
+    return 0
+  fi
+  tmp="$(mktemp -d)"
+  if ! size="$(python3 -I "$SCRIPT_DIR/lib/extract-icon.py" "$src" "$tmp/icon.png" 2>/dev/null)"; then
+    rm -rf -- "$tmp"
+    warn "couldn't extract an icon from $src; using a generic game icon."
+    return 0
+  fi
+  info "RuneMod icon: $size from $src"
+  local hicolor="$XDG_DATA_HOME/icons/hicolor" sz conv=""
+  if have magick; then conv=magick; elif have convert; then conv=convert; fi
+  ICON_FILES=()
+  local dest="$hicolor/$size/apps/$APP.png"
+  run mkdir -p "$(dirname "$dest")"
+  run install -m 644 "$tmp/icon.png" "$dest"
+  ICON_FILES+=("$dest")
+  if [[ -n "$conv" ]]; then
+    for sz in 128 64 48 32; do
+      [[ "${size%%x*}" -gt "$sz" ]] || continue
+      dest="$hicolor/${sz}x${sz}/apps/$APP.png"
+      run mkdir -p "$(dirname "$dest")"
+      run "$conv" "$tmp/icon.png" -resize "${sz}x${sz}" "$dest"
+      ICON_FILES+=("$dest")
+    done
+  fi
+  rm -rf -- "$tmp"
+  if have gtk-update-icon-cache && [[ -f "$hicolor/index.theme" ]]; then
+    run gtk-update-icon-cache -q -t "$hicolor" >/dev/null 2>&1 || true
+  fi
+  ICON_NAME="$APP"
+  ok "installed as the '$APP' icon (${#ICON_FILES[@]} size(s))"
+}
+
 write_desktop() {
+  if (( ! OPT_NO_DESKTOP )) || [[ "$OPT_DESKTOP_SHORTCUT" != 0 ]]; then install_icon; fi
   step "Menu entry"
   if (( OPT_NO_DESKTOP )); then info "skipped (--no-desktop)"; DESKTOP_FILE=""
   elif ! confirm "Add 'RuneMod (Linux)' to your application menu?" y; then DESKTOP_FILE=""
@@ -931,6 +984,13 @@ do_uninstall() {
   if [[ -n "${DESKTOP_FILE:-}" && -f "$DESKTOP_FILE" ]]; then
     run rm -f -- "$DESKTOP_FILE"; ok "removed $DESKTOP_FILE"
   fi
+  local icon
+  for icon in ${ICON_FILES[@]+"${ICON_FILES[@]}"}; do
+    case "$icon" in
+      */icons/hicolor/*/apps/"$APP".png) [[ -f "$icon" ]] && { run rm -f -- "$icon"; ok "removed $icon"; } ;;
+      *) warn "not removing unexpected icon path $icon" ;;
+    esac
+  done
   if [[ -n "${DESKTOP_SHORTCUT:-}" && -f "$DESKTOP_SHORTCUT" ]]; then
     if is_ours_desktop "$DESKTOP_SHORTCUT"; then run rm -f -- "$DESKTOP_SHORTCUT"; ok "removed $DESKTOP_SHORTCUT"
     else warn "$DESKTOP_SHORTCUT wasn't made by this installer; left alone"; fi
