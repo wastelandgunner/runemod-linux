@@ -31,3 +31,6 @@ compatibilitytools.d/
 
 # Installer test output
 linux-installer/.test/
+
+# Local backup of pre-publish history (never pushed)
+.history-backup/
