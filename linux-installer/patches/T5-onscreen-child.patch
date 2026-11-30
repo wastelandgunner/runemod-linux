@@ -1,3 +1,10 @@
+RuneMod on Linux: onscreen cross-process child window for winex11.
+SPDX-License-Identifier: LGPL-2.1-or-later
+Modifies Wine (ValveSoftware/wine 4c5e47d409a8012da3c678f09650acef4a7a27a1, the wine submodule of
+Proton experimental-11.0-20261123b): dlls/winex11.drv/bitblt.c, init.c, window.c, x11drv.h.
+Changed 2026-11-29/30 by the RuneMod-on-Linux contributors.
+Active only when WINE_X11_ONSCREEN_CHILD=1 is set.
+
 diff --git a/dlls/winex11.drv/bitblt.c b/dlls/winex11.drv/bitblt.c
 index ad3a863..33022d3 100644
 --- a/dlls/winex11.drv/bitblt.c

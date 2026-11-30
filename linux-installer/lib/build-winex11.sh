@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Copyright (C) 2026 the RuneMod-on-Linux contributors
 # build-winex11.sh: build RuneMod's patched winex11.so for a given Proton install.
 #
 # Maps the Proton build to the exact ValveSoftware/wine commit it ships, fetches that commit
@@ -66,7 +68,7 @@ JOBS="" CHECK_ONLY=0
 say()  { printf '[build-winex11] %s\n' "$*" >&2; }
 warn() { printf '[build-winex11] WARNING: %s\n' "$*" >&2; }
 die()  { local code="$1"; shift; printf '[build-winex11] ERROR: %s\n' "$*" >&2; exit "$code"; }
-usage() { sed -n '2,/^# License/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^License/d'; }
+usage() { sed -n '/^# build-winex11.sh:/,/^# License/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^License/d'; }
 
 need() { command -v "$1" >/dev/null 2>&1 || die 3 "'$1' is required but not installed. $2"; }
 

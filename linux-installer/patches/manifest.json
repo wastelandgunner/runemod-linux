@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "patch_file": "T5-onscreen-child.patch",
+  "license": "LGPL-2.1-or-later",
+  "upstream": {
+    "wine_repo": "https://github.com/ValveSoftware/wine.git",
+    "wine_commit": "4c5e47d409a8012da3c678f09650acef4a7a27a1",
+    "proton_repo": "https://github.com/ValveSoftware/Proton.git",
+    "proton_tag": "experimental-11.0-20261123b"
+  },
+  "patched_files": [
+    "dlls/winex11.drv/bitblt.c",
+    "dlls/winex11.drv/init.c",
+    "dlls/winex11.drv/window.c",
+    "dlls/winex11.drv/x11drv.h"
+  ],
+  "build_image": "registry.gitlab.steamos.cloud/proton/steamrt4/sdk/x86_64:4.0.20260714.251823-0",
+  "env_to_enable": "WINE_X11_ONSCREEN_CHILD=1",
+  "note": "Source-only record. No prebuilt winex11.so ships with this repository; lib/build-winex11.sh builds it locally."
+}
