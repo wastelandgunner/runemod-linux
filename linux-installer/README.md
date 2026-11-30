@@ -9,7 +9,7 @@ It does three things:
    You then install RuneMod the normal way, with its own installer.
 2. Builds a patched copy of one Wine library (`winex11.so`) for **your** Proton version and puts
    it in a *separate copy* of Proton. Your original Proton is never modified.
-3. Writes a launcher script and a desktop menu entry that start RuneLite with that Proton copy.
+3. Writes a launcher script, a menu entry and (optionally) a Desktop shortcut that start RuneLite with that Proton copy.
 
 > **What is patched, and what is not.** Only Wine's X11 display driver is changed. RuneLite,
 > RuneMod, the game client, its files and its network traffic are not touched. The installer
@@ -109,6 +109,7 @@ saved to `~/.config/runemod-linux/config`, so re-running the installer reuses th
 | **Build folder** | `~/.cache/runemod-linux/build` | Wine source checkout and build output. Can be deleted after install. |
 | **Launcher script location** | `~/.local/bin/runemod-linux` | The command that starts RuneMod. |
 | **Desktop entry** | `~/.local/share/applications/runemod-linux.desktop` | Adds "RuneMod (Linux)" to your app menu. Answer no to skip. |
+| **Desktop shortcut** | `~/Desktop/runemod-linux.desktop` (your Desktop folder, from `xdg-user-dir DESKTOP`) | Optional, default no. Puts a "RuneMod (Linux)" icon on your desktop, marked executable (and trusted on GNOME) so it starts on double-click. `--desktop-shortcut` or `--no-desktop-shortcut` answers it for `--yes` runs. |
 | **Use a prebuilt winex11.so?** | Only offered if your Proton is exactly the pinned build listed in `patches/manifest.json` | Skips the container build. The file is checked against its sha256, and refused if your Proton's files don't match the build it was made for. Building from source is always the default. |
 
 Nothing outside these folders is changed. Your original Proton, your Steam library and any other
@@ -176,7 +177,7 @@ updated patch.
 It lists what it will remove and asks first:
 
 - the patched Proton copy in `compatibilitytools.d`
-- the launcher script and desktop entry
+- the launcher script, menu entry and Desktop shortcut
 - the build folder and `~/.config/runemod-linux/`
 - the Wine prefix (asked separately, default **no**, because it holds RuneLite, RuneMod, your
   profiles and the ~5 GB renderer cache)

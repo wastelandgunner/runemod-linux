@@ -44,6 +44,7 @@ OPT_RUNEMOD_SETUP=""
 OPT_SKIP_RUNELITE=0
 OPT_SKIP_RUNEMOD=0
 OPT_NO_DESKTOP=0
+OPT_DESKTOP_SHORTCUT=""   # "", 1 (yes) or 0 (no)
 OPT_FORCE=0
 OPT_PURGE_PREFIX=0
 OPT_BUILD_DIR=""
@@ -73,6 +74,8 @@ Folders and choices (each skips its question):
   --bin-dir DIR          Where the 'runemod-linux' launcher goes (default: ~/.local/bin)
   --config FILE          Config file (default: $CONFIG_FILE_DEFAULT)
   --no-desktop           Don't create a menu entry
+  --desktop-shortcut     Also put a RuneMod shortcut on your Desktop (asked otherwise; --yes means no)
+  --no-desktop-shortcut  Don't put a shortcut on your Desktop
 
 Patched driver:
   --engine podman|docker Container engine for building winex11.so (default: podman, else docker)
@@ -120,6 +123,8 @@ parse_args() {
       --skip-runelite) OPT_SKIP_RUNELITE=1 ;;
       --skip-runemod) OPT_SKIP_RUNEMOD=1 ;;
       --no-desktop) OPT_NO_DESKTOP=1 ;;
+      --desktop-shortcut) OPT_DESKTOP_SHORTCUT=1 ;;
+      --no-desktop-shortcut) OPT_DESKTOP_SHORTCUT=0 ;;
       --force) OPT_FORCE=1 ;;
       --purge-prefix) OPT_PURGE_PREFIX=1 ;;
       *) die "unknown option: $1 (see --help)" ;;
@@ -704,6 +709,7 @@ BIN_DIR=$(printf '%q' "$BIN_DIR")
 LAUNCHER=$(printf '%q' "$LAUNCHER")
 LOG_DIR=$(printf '%q' "$LOG_DIR")
 DESKTOP_FILE=$(printf '%q' "${DESKTOP_FILE:-}")
+DESKTOP_SHORTCUT=$(printf '%q' "${DESKTOP_SHORTCUT:-}")
 ENGINE=$(printf '%q' "${ENGINE:-}")
 BUILD_DIR=$(printf '%q' "${BUILD_DIR:-}")
 # Optional: a command to wrap the game in, e.g. WRAPPER=(gamescope -W 2560 -H 1440 -f --)
@@ -778,15 +784,10 @@ EOF2
   ok "$LAUNCHER"
 }
 
-write_desktop() {
-  step "Menu entry"
-  if (( OPT_NO_DESKTOP )); then info "skipped (--no-desktop)"; DESKTOP_FILE=""; return 0; fi
-  local apps="$XDG_DATA_HOME/applications"
-  if ! confirm "Add 'RuneMod (Linux)' to your application menu?" y; then DESKTOP_FILE=""; return 0; fi
-  DESKTOP_FILE="$apps/$APP.desktop"
+desktop_entry() {
   local exec_q
   exec_q="$(printf '%s' "$LAUNCHER" | sed 's/["`$\\]/\\&/g')"
-  write_file "$DESKTOP_FILE" 644 <<EOF
+  cat <<EOF
 [Desktop Entry]
 Type=Application
 Name=RuneMod (Linux)
@@ -796,13 +797,61 @@ Icon=applications-games
 Terminal=false
 Categories=Game;
 Actions=FixOff;
+X-RuneMod-Linux=true
 
 [Desktop Action FixOff]
 Name=Start with the flicker fix off
 Exec="$exec_q" off
 EOF
-  if have update-desktop-database; then run update-desktop-database "$apps" >/dev/null 2>&1 || true; fi
-  ok "$DESKTOP_FILE"
+}
+
+desktop_dir() {
+  local d=""
+  if have xdg-user-dir; then d="$(xdg-user-dir DESKTOP 2>/dev/null || true)"; fi
+  # xdg-user-dir falls back to $HOME when no Desktop folder is set; treat that as none
+  [[ -z "$d" || "$d" == "$HOME" || "$d" == "$HOME/" ]] && d="$HOME/Desktop"
+  printf '%s' "$d"
+}
+
+is_ours_desktop() { [[ -f "$1" ]] && grep -q '^X-RuneMod-Linux=true' "$1"; }
+
+write_desktop() {
+  step "Menu entry"
+  if (( OPT_NO_DESKTOP )); then info "skipped (--no-desktop)"; DESKTOP_FILE=""
+  elif ! confirm "Add 'RuneMod (Linux)' to your application menu?" y; then DESKTOP_FILE=""
+  else
+    local apps="$XDG_DATA_HOME/applications"
+    DESKTOP_FILE="$apps/$APP.desktop"
+    desktop_entry | write_file "$DESKTOP_FILE" 644
+    if have update-desktop-database; then run update-desktop-database "$apps" >/dev/null 2>&1 || true; fi
+    ok "$DESKTOP_FILE"
+  fi
+
+  step "Desktop shortcut"
+  local want="$OPT_DESKTOP_SHORTCUT" def=n ddir
+  is_ours_desktop "${DESKTOP_SHORTCUT:-}" && def=y   # there was one from a previous install
+  if [[ -z "$want" ]]; then
+    if confirm "Also put a 'RuneMod (Linux)' shortcut on your Desktop?" "$def"; then want=1; else want=0; fi
+  fi
+  if [[ "$want" != 1 ]]; then
+    if is_ours_desktop "${DESKTOP_SHORTCUT:-}"; then
+      run rm -f -- "$DESKTOP_SHORTCUT"; ok "removed old shortcut $DESKTOP_SHORTCUT"
+    fi
+    DESKTOP_SHORTCUT=""; info "no Desktop shortcut"; return 0
+  fi
+  ddir="$(desktop_dir)"
+  if [[ ! -d "$ddir" ]]; then
+    warn "no Desktop folder at $ddir; skipping the shortcut"; DESKTOP_SHORTCUT=""; return 0
+  fi
+  DESKTOP_SHORTCUT="$ddir/$APP.desktop"
+  if [[ -e "$DESKTOP_SHORTCUT" ]] && ! is_ours_desktop "$DESKTOP_SHORTCUT"; then
+    warn "$DESKTOP_SHORTCUT exists and isn't ours; left alone"; DESKTOP_SHORTCUT=""; return 0
+  fi
+  # Executable bit: KDE Plasma and most file managers only launch executable .desktop files.
+  desktop_entry | write_file "$DESKTOP_SHORTCUT" 755
+  # GNOME (Nautilus / desktop-icons extension) also wants the file marked trusted.
+  if have gio; then run gio set "$DESKTOP_SHORTCUT" metadata::trusted true >/dev/null 2>&1 || true; fi
+  ok "$DESKTOP_SHORTCUT"
 }
 
 summary() {
@@ -881,6 +930,10 @@ do_uninstall() {
   fi
   if [[ -n "${DESKTOP_FILE:-}" && -f "$DESKTOP_FILE" ]]; then
     run rm -f -- "$DESKTOP_FILE"; ok "removed $DESKTOP_FILE"
+  fi
+  if [[ -n "${DESKTOP_SHORTCUT:-}" && -f "$DESKTOP_SHORTCUT" ]]; then
+    if is_ours_desktop "$DESKTOP_SHORTCUT"; then run rm -f -- "$DESKTOP_SHORTCUT"; ok "removed $DESKTOP_SHORTCUT"
+    else warn "$DESKTOP_SHORTCUT wasn't made by this installer; left alone"; fi
   fi
   if [[ -n "${LOG_DIR:-}" && -d "$LOG_DIR" ]] && confirm "Delete launch logs in $LOG_DIR?" y; then
     run rm -rf -- "$LOG_DIR"
