@@ -17,10 +17,8 @@ This is a plain-language summary, not legal advice.
 The full LGPL 2.1 text is in [`LICENSES/LGPL-2.1.txt`](LICENSES/LGPL-2.1.txt) (copied from Wine's own `COPYING.LIB`).
 The "or later" option lets anyone also use LGPL 3, as Wine does.
 
-**Script license choice:** LGPL-2.1-or-later for the scripts is a default, picked so the
-folder has one license. Shell scripts that only *call* the build are not a derivative of Wine, so
-MIT or another license would also be fine. If you change it, add that license's text to `LICENSES/`
-and update the table above. Each script should start with a header like:
+**Script license:** the installer scripts are LGPL-2.1-or-later, the same as Wine, so the whole
+folder has one license. Each script should start with a header like:
 
 ```bash
 # SPDX-License-Identifier: LGPL-2.1-or-later
